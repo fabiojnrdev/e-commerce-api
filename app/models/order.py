@@ -1,5 +1,6 @@
 import enum
 import uuid
+from decimal import Decimal
 
 from sqlalchemy import Column, DateTime, Enum, ForeignKey, String, func
 from sqlalchemy.dialects.postgresql import UUID
@@ -35,3 +36,7 @@ class Order(Base):
     )
 
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
+
+    @property
+    def total_amount(self) -> Decimal:
+        return sum((item.quantity * item.unit_price_at_purchase for item in self.items), Decimal("0"))

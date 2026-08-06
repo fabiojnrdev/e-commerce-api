@@ -32,3 +32,8 @@ class OptimisticLockError(DomainError):
 
 class InsufficientStockError(DomainError):
     pass
+class OrderNotFoundError(DomainError):
+    pass
+
+class InvalidOrderStatusTransitionError(DomainError):
+    pass

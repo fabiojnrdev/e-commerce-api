@@ -13,13 +13,7 @@ class ProductRepository:
     def get_by_id(self, product_id: uuid.UUID) -> Product | None:
         return self.db.query(Product).filter(Product.id == product_id).first()
 
-    def adjust_stock(self, product_id: uuid.UUID, quantity_change: int, expected_version: int) -> int:
-        """UPDATE atômico: só aplica se version bater E o estoque resultante
-        não ficar negativo. Ambas as checagens no WHERE da mesma query --
-        não há janela entre ler e escrever onde outra transação possa intrometer.
-        Retorna rowcount: 1 se aplicou, 0 se falhou (version desatualizada
-        ou estoque insuficiente -- o service decide qual, re-consultando).
-        """
+    def _adjust_stock_stmt(self, product_id: uuid.UUID, quantity_change: int, expected_version: int) -> int:
         stmt = (
             update(Product)
             .where(Product.id == product_id)
@@ -27,9 +21,18 @@ class ProductRepository:
             .where((Product.stock + quantity_change) >= 0)
             .values(stock=Product.stock + quantity_change, version=Product.version + 1)
         )
-        result = self.db.execute(stmt)
+        return self.db.execute(stmt).rowcount
+
+    def adjust_stock(self, product_id: uuid.UUID, quantity_change: int, expected_version: int) -> int:
+        rowcount = self._adjust_stock_stmt(product_id, quantity_change, expected_version)
         self.db.commit()
-        return result.rowcount
+        return rowcount
+
+    def adjust_stock_in_transaction(self, product_id: uuid.UUID, quantity_change: int, expected_version: int) -> int:
+        """Mesma operação atômica, sem commit -- quem chama controla a transação.
+        Usado por OrderService.confirm_payment para decrementar N produtos
+        atomicamente: se um item falhar, rollback desfaz todos os anteriores."""
+        return self._adjust_stock_stmt(product_id, quantity_change, expected_version)
 
     def list_paginated(self, page: int, page_size: int) -> tuple[list[Product], int]:
         query = self.db.query(Product).order_by(Product.created_at.desc())
